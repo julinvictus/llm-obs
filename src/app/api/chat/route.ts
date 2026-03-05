@@ -6,7 +6,14 @@ export const maxDuration = 30;
 export async function POST(req: Request) {
   const { messages }: { messages: UIMessage[] } = await req.json();
 
-  const modelMessages = await convertToModelMessages(messages);
+  const sanitized = messages.map((msg) => ({
+    ...msg,
+    parts: msg.parts.filter(
+      (p) => p.type !== "step-start" && p.type !== "source-url" && p.type !== "source-document"
+    ),
+  }));
+
+  const modelMessages = await convertToModelMessages(sanitized);
 
   const result = streamText({
     model: openai("gpt-4o-mini"),

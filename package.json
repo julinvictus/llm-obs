@@ -17,6 +17,7 @@
     "@opentelemetry/sdk-trace-node": "^2.6.0",
     "@vercel/otel": "^2.1.1",
     "ai": "^6.0.116",
+    "dd-trace": "^5.88.0",
     "lucide-react": "^0.577.0",
     "next": "16.1.6",
     "react": "19.2.3",
