@@ -28,7 +28,7 @@ export async function POST(req: Request) {
     const modelMessages = await convertToModelMessages(sanitized);
 
     const result = streamText({
-      model: openai("gpt-4o-mini"),
+      model: openai.chat("gpt-4o-mini"),
       system:
         "You are a helpful, friendly assistant. Keep responses concise and clear.",
       messages: modelMessages,
