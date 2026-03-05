@@ -128,11 +128,10 @@ export default function ChatPage() {
         {error && (
           <div className="max-w-2xl mx-auto w-full">
             <div className="rounded-xl bg-red-900/30 border border-red-800/50 px-4 py-3 text-sm text-red-300">
-              Something went wrong. Make sure your{" "}
-              <code className="bg-red-900/40 px-1.5 py-0.5 rounded text-xs">
-                OPENAI_API_KEY
-              </code>{" "}
-              is configured.
+              <p className="font-medium">Something went wrong</p>
+              <p className="mt-1 text-red-400/80 text-xs font-mono break-all">
+                {error.message}
+              </p>
             </div>
           </div>
         )}
