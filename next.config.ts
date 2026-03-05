@@ -1,7 +1,5 @@
 import type { NextConfig } from "next";
 
-const nextConfig: NextConfig = {
-  serverExternalPackages: ["dd-trace", "openai"],
-};
+const nextConfig: NextConfig = {};
 
 export default nextConfig;

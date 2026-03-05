@@ -1,22 +1,33 @@
-export async function register() {
-  if (process.env.NEXT_RUNTIME === "nodejs") {
-    console.log("[instrumentation] Node.js runtime detected, initializing dd-trace...");
-    console.log("[instrumentation] DD_LLMOBS_ENABLED:", process.env.DD_LLMOBS_ENABLED);
-    console.log("[instrumentation] DD_LLMOBS_AGENTLESS_ENABLED:", process.env.DD_LLMOBS_AGENTLESS_ENABLED);
-    console.log("[instrumentation] DD_LLMOBS_ML_APP:", process.env.DD_LLMOBS_ML_APP);
-    console.log("[instrumentation] DD_API_KEY:", process.env.DD_API_KEY ? "set" : "NOT SET");
-    console.log("[instrumentation] DD_SITE:", process.env.DD_SITE);
+import { registerOTel } from "@vercel/otel";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 
-    try {
-      const initializeImportName = "dd-trace/initialize.mjs";
-      await import(
-        /* webpackIgnore: true */ initializeImportName as "dd-trace/initialize.mjs"
-      );
-      console.log("[instrumentation] dd-trace initialized successfully");
-    } catch (error) {
-      console.error("[instrumentation] dd-trace failed to initialize:", error);
-    }
-  } else {
-    console.log("[instrumentation] Non-nodejs runtime:", process.env.NEXT_RUNTIME);
+export function register() {
+  const ddApiKey = process.env.DD_API_KEY;
+  const ddSite = process.env.DD_SITE ?? "datadoghq.com";
+
+  if (!ddApiKey) {
+    console.warn("[otel] DD_API_KEY not set — traces will not be exported");
+    registerOTel({ serviceName: process.env.DD_SERVICE ?? "frameio-llm-poc" });
+    return;
   }
+
+  const traceExporter = new OTLPTraceExporter({
+    url: `https://api.${ddSite}/api/intake/otlp/v1/traces`,
+    headers: {
+      "dd-api-key": ddApiKey,
+      "dd-otlp-source": "llmobs",
+    },
+  });
+
+  registerOTel({
+    serviceName: process.env.DD_SERVICE ?? "frameio-llm-poc",
+    traceExporter,
+    attributes: {
+      "deployment.environment":
+        process.env.DD_ENV ?? process.env.VERCEL_ENV ?? "development",
+      "service.version": process.env.DD_VERSION ?? "0.1.0",
+    },
+  });
+
+  console.log("[otel] Registered with Datadog OTLP endpoint for LLM Obs");
 }
