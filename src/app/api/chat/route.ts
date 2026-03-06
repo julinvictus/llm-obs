@@ -1,5 +1,11 @@
 import { streamText, type UIMessage, convertToModelMessages } from "ai";
 import { openai } from "@ai-sdk/openai";
+import { after } from "next/server";
+import { sendLLMObsSpan } from "@/lib/llm-obs";
+
+const SYSTEM_PROMPT =
+  "You are a helpful, friendly assistant. Keep responses concise and clear.";
+const MODEL_ID = "gpt-4o-mini";
 
 export const maxDuration = 30;
 
@@ -26,21 +32,49 @@ export async function POST(req: Request) {
     }));
 
     const modelMessages = await convertToModelMessages(sanitized);
+    const startTimeMs = Date.now();
 
     const result = streamText({
-      model: openai.chat("gpt-4o-mini"),
-      system:
-        "You are a helpful, friendly assistant. Keep responses concise and clear.",
+      model: openai.chat(MODEL_ID),
+      system: SYSTEM_PROMPT,
       messages: modelMessages,
-      experimental_telemetry: {
-        isEnabled: true,
-        functionId: "frameio-llm-chat",
-        recordInputs: true,
-        recordOutputs: true,
-        metadata: {
-          app: "frameio-llm-poc",
-        },
-      },
+    });
+
+    after(async () => {
+      try {
+        const [text, usage] = await Promise.all([result.text, result.usage]);
+        const durationMs = Date.now() - startTimeMs;
+
+        const inputMessages = [
+          { role: "system", content: SYSTEM_PROMPT },
+          ...modelMessages.map((m) => ({
+            role: String(m.role),
+            content:
+              typeof m.content === "string"
+                ? m.content
+                : JSON.stringify(m.content),
+          })),
+        ];
+
+        await sendLLMObsSpan({
+          name: "chat",
+          modelName: MODEL_ID,
+          modelProvider: "openai",
+          input: inputMessages,
+          output: text,
+          durationMs,
+          startTimeMs,
+          usage: usage
+            ? {
+                promptTokens: usage.promptTokens,
+                completionTokens: usage.completionTokens,
+                totalTokens: usage.totalTokens,
+              }
+            : undefined,
+        });
+      } catch (err) {
+        console.error("[llm-obs] after() failed:", err);
+      }
     });
 
     return result.toUIMessageStreamResponse();

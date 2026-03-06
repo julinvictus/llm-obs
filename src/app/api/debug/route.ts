@@ -10,22 +10,19 @@ export async function GET() {
     DD_SERVICE: process.env.DD_SERVICE ?? "(not set)",
     DD_ENV: process.env.DD_ENV ?? "(not set)",
     DD_VERSION: process.env.DD_VERSION ?? "(not set)",
+    DD_LLMOBS_ML_APP: process.env.DD_LLMOBS_ML_APP ?? "(not set)",
     OPENAI_API_KEY: process.env.OPENAI_API_KEY ? "set (redacted)" : "NOT SET",
     VERCEL_ENV: process.env.VERCEL_ENV ?? "(not set)",
     VERCEL_REGION: process.env.VERCEL_REGION ?? "(not set)",
     NODE_VERSION: process.version,
   };
 
-  const otlpEndpoint = `https://api.${ddSite}/api/intake/otlp/v1/traces`;
+  const intakeUrl = `https://api.${ddSite}/api/intake/llm-obs/v1/trace/spans`;
 
   return Response.json(
     {
-      approach: "@vercel/otel → OTLP HTTP → Datadog LLM Obs",
-      otlpEndpoint,
-      headers: {
-        "dd-api-key": process.env.DD_API_KEY ? "set" : "NOT SET",
-        "dd-otlp-source": "llmobs",
-      },
+      approach: "HTTP API → Datadog LLM Observability (agentless, Vercel-safe)",
+      intakeUrl,
       env,
       timestamp: new Date().toISOString(),
     },
