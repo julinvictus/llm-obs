@@ -10,7 +10,6 @@ export async function GET() {
     DD_SERVICE: process.env.DD_SERVICE ?? "(not set)",
     DD_ENV: process.env.DD_ENV ?? "(not set)",
     DD_VERSION: process.env.DD_VERSION ?? "(not set)",
-    DD_LLMOBS_ML_APP: process.env.DD_LLMOBS_ML_APP ?? "(not set)",
     OPENAI_API_KEY: process.env.OPENAI_API_KEY ? "set (redacted)" : "NOT SET",
     VERCEL_ENV: process.env.VERCEL_ENV ?? "(not set)",
     VERCEL_REGION: process.env.VERCEL_REGION ?? "(not set)",
@@ -19,11 +18,11 @@ export async function GET() {
 
   return Response.json(
     {
-      approach: "OTel SDK → CompositeExporter → [OTLP (APM) + LLM Obs API]",
-      endpoints: {
-        otlp: `https://api.${ddSite}/api/intake/otlp/v1/traces`,
-        llmObs: `https://api.${ddSite}/api/intake/llm-obs/v1/trace/spans`,
-      },
+      approach:
+        "OTel SDK (protobuf) → OTLP with dd-otlp-source=llmobs → Datadog LLM Obs",
+      docs: "https://docs.datadoghq.com/llm_observability/instrumentation/otel_instrumentation/",
+      endpoint: `https://api.${ddSite}/api/intake/otlp/v1/traces`,
+      headers: ["dd-api-key", "dd-otlp-source=llmobs"],
       env,
       timestamp: new Date().toISOString(),
     },

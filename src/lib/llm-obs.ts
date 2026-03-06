@@ -1,13 +1,12 @@
 import { trace, SpanKind, SpanStatusCode, type Span } from "@opentelemetry/api";
 
 /**
- * OpenTelemetry GenAI Semantic Conventions (v1.37+) helper.
+ * OTel GenAI span helpers following the exact format from:
+ * https://docs.datadoghq.com/llm_observability/instrumentation/otel_instrumentation/
  *
- * Creates spans with gen_ai.* attributes that Datadog automatically
- * maps into LLM Observability when received via OTLP.
- *
- * Spec: https://opentelemetry.io/docs/specs/semconv/gen-ai/
- * Datadog: https://www.datadoghq.com/blog/llm-otel-semantic-convention/
+ * - Attributes: gen_ai.provider.name, gen_ai.request.model, gen_ai.operation.name
+ * - Events: gen_ai.client.inference.operation.details with gen_ai.input.messages / gen_ai.output.messages
+ * - Messages use the "parts" format: [{ role, parts: [{ type: "text", content }] }]
  */
 
 const tracer = trace.getTracer("frameio-llm-poc");
@@ -19,10 +18,8 @@ export interface GenAIMessage {
 
 export interface StartGenAISpanOptions {
   model: string;
+  provider?: string;
   operationName?: string;
-  system?: string;
-  temperature?: number;
-  maxTokens?: number;
 }
 
 export interface EndGenAISpanOptions {
@@ -41,40 +38,44 @@ export function startGenAISpan(opts: StartGenAISpanOptions): Span {
   return tracer.startSpan(`${operation} ${opts.model}`, {
     kind: SpanKind.CLIENT,
     attributes: {
-      "gen_ai.system": opts.system ?? "openai",
+      "gen_ai.provider.name": opts.provider ?? "openai",
       "gen_ai.request.model": opts.model,
       "gen_ai.operation.name": operation,
-      ...(opts.temperature != null && {
-        "gen_ai.request.temperature": opts.temperature,
-      }),
-      ...(opts.maxTokens != null && {
-        "gen_ai.request.max_tokens": opts.maxTokens,
-      }),
     },
   });
 }
 
 export function endGenAISpan(span: Span, opts: EndGenAISpanOptions) {
-  for (const msg of opts.inputMessages) {
-    const eventName =
-      msg.role === "system"
-        ? "gen_ai.system.message"
-        : msg.role === "user"
-          ? "gen_ai.user.message"
-          : "gen_ai.assistant.message";
+  // Input messages event — documented "parts" format
+  const inputParts = opts.inputMessages.map((m) => ({
+    role: m.role,
+    parts: [{ type: "text", content: m.content }],
+  }));
 
-    span.addEvent(eventName, { content: msg.content });
-  }
-
-  span.addEvent("gen_ai.choice", {
-    index: 0,
-    "finish_reason": opts.finishReason ?? "stop",
-    "message.role": "assistant",
-    "message.content": opts.outputText,
+  span.addEvent("gen_ai.client.inference.operation.details", {
+    "gen_ai.input.messages": JSON.stringify(inputParts),
   });
 
-  span.setAttribute("gen_ai.response.model", opts.model);
+  // Output messages event — documented "parts" format
+  const outputParts = [
+    {
+      role: "assistant",
+      parts: [{ type: "text", content: opts.outputText }],
+      finish_reason: opts.finishReason ?? "stop",
+    },
+  ];
 
+  span.addEvent("gen_ai.client.inference.operation.details", {
+    "gen_ai.output.messages": JSON.stringify(outputParts),
+  });
+
+  // Response attributes
+  span.setAttribute("gen_ai.response.model", opts.model);
+  span.setAttribute("gen_ai.response.finish_reasons", [
+    opts.finishReason ?? "stop",
+  ]);
+
+  // Token usage
   if (opts.inputTokens != null) {
     span.setAttribute("gen_ai.usage.input_tokens", opts.inputTokens);
   }
@@ -82,11 +83,13 @@ export function endGenAISpan(span: Span, opts: EndGenAISpanOptions) {
     span.setAttribute("gen_ai.usage.output_tokens", opts.outputTokens);
   }
 
+  // Status
   if (opts.error) {
     span.setStatus({
       code: SpanStatusCode.ERROR,
       message: opts.error.message,
     });
+    span.setAttribute("error.type", opts.error.name);
     span.recordException(opts.error);
   } else {
     span.setStatus({ code: SpanStatusCode.OK });
