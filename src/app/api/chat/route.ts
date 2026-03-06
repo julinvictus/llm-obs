@@ -1,7 +1,7 @@
 import { streamText, type UIMessage, convertToModelMessages } from "ai";
 import { openai } from "@ai-sdk/openai";
 import { after } from "next/server";
-import { sendLLMObsSpan } from "@/lib/llm-obs";
+import { startGenAISpan, endGenAISpan } from "@/lib/llm-obs";
 
 const SYSTEM_PROMPT =
   "You are a helpful, friendly assistant. Keep responses concise and clear.";
@@ -32,7 +32,7 @@ export async function POST(req: Request) {
     }));
 
     const modelMessages = await convertToModelMessages(sanitized);
-    const startTimeMs = Date.now();
+    const span = startGenAISpan({ model: MODEL_ID });
 
     const result = streamText({
       model: openai.chat(MODEL_ID),
@@ -42,8 +42,11 @@ export async function POST(req: Request) {
 
     after(async () => {
       try {
-        const [text, usage] = await Promise.all([result.text, result.usage]);
-        const durationMs = Date.now() - startTimeMs;
+        const [text, usage, finishReason] = await Promise.all([
+          result.text,
+          result.usage,
+          result.finishReason,
+        ]);
 
         const inputMessages = [
           { role: "system", content: SYSTEM_PROMPT },
@@ -56,24 +59,22 @@ export async function POST(req: Request) {
           })),
         ];
 
-        await sendLLMObsSpan({
-          name: "chat",
-          modelName: MODEL_ID,
-          modelProvider: "openai",
-          input: inputMessages,
-          output: text,
-          durationMs,
-          startTimeMs,
-          usage: usage
-            ? {
-                promptTokens: usage.inputTokens ?? 0,
-                completionTokens: usage.outputTokens ?? 0,
-                totalTokens: usage.totalTokens ?? 0,
-              }
-            : undefined,
+        endGenAISpan(span, {
+          inputMessages,
+          outputText: text,
+          model: MODEL_ID,
+          inputTokens: usage?.inputTokens ?? undefined,
+          outputTokens: usage?.outputTokens ?? undefined,
+          finishReason: finishReason ?? undefined,
         });
       } catch (err) {
-        console.error("[llm-obs] after() failed:", err);
+        const error = err instanceof Error ? err : new Error(String(err));
+        endGenAISpan(span, {
+          inputMessages: [],
+          outputText: "",
+          model: MODEL_ID,
+          error,
+        });
       }
     });
 

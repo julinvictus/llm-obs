@@ -1,114 +1,96 @@
-import { randomBytes } from "crypto";
+import { trace, SpanKind, SpanStatusCode, type Span } from "@opentelemetry/api";
 
-interface LLMObsMessage {
+/**
+ * OpenTelemetry GenAI Semantic Conventions (v1.37+) helper.
+ *
+ * Creates spans with gen_ai.* attributes that Datadog automatically
+ * maps into LLM Observability when received via OTLP.
+ *
+ * Spec: https://opentelemetry.io/docs/specs/semconv/gen-ai/
+ * Datadog: https://www.datadoghq.com/blog/llm-otel-semantic-convention/
+ */
+
+const tracer = trace.getTracer("frameio-llm-poc");
+
+export interface GenAIMessage {
   role: string;
   content: string;
 }
 
-interface LLMObsSpanOptions {
-  name: string;
-  modelName: string;
-  modelProvider: string;
-  input: LLMObsMessage[];
-  output: string;
-  startTimeMs: number;
-  durationMs: number;
-  sessionId?: string;
-  usage?: {
-    promptTokens: number;
-    completionTokens: number;
-    totalTokens: number;
-  };
-  error?: { message: string; type: string; stack?: string };
+export interface StartGenAISpanOptions {
+  model: string;
+  operationName?: string;
+  system?: string;
+  temperature?: number;
+  maxTokens?: number;
 }
 
-/**
- * Sends an LLM span directly to the Datadog LLM Observability intake API.
- * Designed for serverless (Vercel) where dd-trace cannot run.
- *
- * API docs: https://docs.datadoghq.com/llm_observability/instrumentation/api/
- */
-export async function sendLLMObsSpan(opts: LLMObsSpanOptions) {
-  const ddApiKey = process.env.DD_API_KEY;
-  const ddSite = process.env.DD_SITE ?? "datadoghq.com";
-  const mlApp = process.env.DD_LLMOBS_ML_APP ?? "frameio-llm-poc";
-  const service = process.env.DD_SERVICE ?? "frameio-llm-poc";
-  const env =
-    process.env.DD_ENV ?? process.env.VERCEL_ENV ?? "development";
-  const version = process.env.DD_VERSION ?? "0.1.0";
+export interface EndGenAISpanOptions {
+  inputMessages: GenAIMessage[];
+  outputText: string;
+  model: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  finishReason?: string;
+  error?: Error;
+}
 
-  if (!ddApiKey) {
-    console.warn("[llm-obs] DD_API_KEY not set — skipping span export");
-    return;
-  }
+export function startGenAISpan(opts: StartGenAISpanOptions): Span {
+  const operation = opts.operationName ?? "chat";
 
-  const traceId = randomBytes(8).toString("hex");
-  const spanId = randomBytes(8).toString("hex");
-
-  const body = {
-    data: {
-      type: "span",
-      attributes: {
-        ml_app: mlApp,
-        ...(opts.sessionId && { session_id: opts.sessionId }),
-        tags: [`service:${service}`, `env:${env}`, `version:${version}`],
-        spans: [
-          {
-            trace_id: traceId,
-            span_id: spanId,
-            parent_id: "undefined",
-            name: opts.name,
-            start_ns: opts.startTimeMs * 1_000_000,
-            duration: opts.durationMs * 1_000_000,
-            status: opts.error ? "error" : "ok",
-            meta: {
-              kind: "llm" as const,
-              model_name: opts.modelName,
-              model_provider: opts.modelProvider,
-              input: {
-                messages: opts.input.map((m) => ({
-                  role: m.role,
-                  content: m.content,
-                })),
-              },
-              output: {
-                messages: [{ role: "assistant", content: opts.output }],
-              },
-              ...(opts.error && { error: opts.error }),
-            },
-            ...(opts.usage && {
-              metrics: {
-                input_tokens: opts.usage.promptTokens,
-                output_tokens: opts.usage.completionTokens,
-                total_tokens: opts.usage.totalTokens,
-              },
-            }),
-          },
-        ],
-      },
+  return tracer.startSpan(`${operation} ${opts.model}`, {
+    kind: SpanKind.CLIENT,
+    attributes: {
+      "gen_ai.system": opts.system ?? "openai",
+      "gen_ai.request.model": opts.model,
+      "gen_ai.operation.name": operation,
+      ...(opts.temperature != null && {
+        "gen_ai.request.temperature": opts.temperature,
+      }),
+      ...(opts.maxTokens != null && {
+        "gen_ai.request.max_tokens": opts.maxTokens,
+      }),
     },
-  };
+  });
+}
 
-  const url = `https://api.${ddSite}/api/intake/llm-obs/v1/trace/spans`;
+export function endGenAISpan(span: Span, opts: EndGenAISpanOptions) {
+  for (const msg of opts.inputMessages) {
+    const eventName =
+      msg.role === "system"
+        ? "gen_ai.system.message"
+        : msg.role === "user"
+          ? "gen_ai.user.message"
+          : "gen_ai.assistant.message";
 
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "DD-API-KEY": ddApiKey,
-      },
-      body: JSON.stringify(body),
-    });
-
-    if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      console.error(
-        `[llm-obs] Datadog rejected span: ${res.status} ${res.statusText}`,
-        text
-      );
-    }
-  } catch (err) {
-    console.error("[llm-obs] Network error sending span:", err);
+    span.addEvent(eventName, { content: msg.content });
   }
+
+  span.addEvent("gen_ai.choice", {
+    index: 0,
+    "finish_reason": opts.finishReason ?? "stop",
+    "message.role": "assistant",
+    "message.content": opts.outputText,
+  });
+
+  span.setAttribute("gen_ai.response.model", opts.model);
+
+  if (opts.inputTokens != null) {
+    span.setAttribute("gen_ai.usage.input_tokens", opts.inputTokens);
+  }
+  if (opts.outputTokens != null) {
+    span.setAttribute("gen_ai.usage.output_tokens", opts.outputTokens);
+  }
+
+  if (opts.error) {
+    span.setStatus({
+      code: SpanStatusCode.ERROR,
+      message: opts.error.message,
+    });
+    span.recordException(opts.error);
+  } else {
+    span.setStatus({ code: SpanStatusCode.OK });
+  }
+
+  span.end();
 }

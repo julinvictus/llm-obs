@@ -1,8 +1,31 @@
-export async function register() {
-  const hasApiKey = !!process.env.DD_API_KEY;
-  const mlApp = process.env.DD_LLMOBS_ML_APP ?? "(not set)";
+import { registerOTel } from "@vercel/otel";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
+
+export function register() {
+  const ddApiKey = process.env.DD_API_KEY;
+  const ddSite = process.env.DD_SITE ?? "datadoghq.com";
+  const serviceName = process.env.DD_SERVICE ?? "frameio-llm-poc";
+
+  if (!ddApiKey) {
+    console.warn("[otel] DD_API_KEY not set — traces will not be exported");
+    registerOTel({ serviceName });
+    return;
+  }
+
+  registerOTel({
+    serviceName,
+    traceExporter: new OTLPTraceExporter({
+      url: `https://api.${ddSite}/api/intake/otlp/v1/traces`,
+      headers: { "dd-api-key": ddApiKey },
+    }),
+    attributes: {
+      "deployment.environment":
+        process.env.DD_ENV ?? process.env.VERCEL_ENV ?? "development",
+      "service.version": process.env.DD_VERSION ?? "0.1.0",
+    },
+  });
 
   console.log(
-    `[instrumentation] LLM Obs → HTTP API (agentless) | ml_app=${mlApp} | api_key=${hasApiKey ? "set" : "MISSING"}`
+    `[otel] Exporting traces to Datadog OTLP (${ddSite}) with GenAI semconv`
   );
 }
