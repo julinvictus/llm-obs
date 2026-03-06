@@ -66,8 +66,8 @@ export async function POST(req: Request) {
           startTimeMs,
           usage: usage
             ? {
-                promptTokens: usage.promptTokens,
-                completionTokens: usage.completionTokens,
+                promptTokens: usage.inputTokens ?? 0,
+                completionTokens: usage.outputTokens ?? 0,
                 totalTokens: usage.totalTokens ?? 0,
               }
             : undefined,
