@@ -68,7 +68,7 @@ export async function POST(req: Request) {
             ? {
                 promptTokens: usage.promptTokens,
                 completionTokens: usage.completionTokens,
-                totalTokens: usage.totalTokens,
+                totalTokens: usage.totalTokens ?? 0,
               }
             : undefined,
         });
