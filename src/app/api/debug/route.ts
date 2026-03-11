@@ -21,7 +21,8 @@ export async function GET() {
       approach:
         "OTel SDK (protobuf) → OTLP with dd-otlp-source=llmobs → Datadog LLM Obs",
       docs: "https://docs.datadoghq.com/llm_observability/instrumentation/otel_instrumentation/",
-      endpoint: `https://api.${ddSite}/api/intake/otlp/v1/traces`,
+      // endpoint: `https://api.${ddSite}/api/intake/otlp/v1/traces`,
+      endpoint: `https://api.${ddSite}/api/intake/llm-obs/v1/trace/spans`,
       headers: ["dd-api-key", "dd-otlp-source=llmobs"],
       env,
       timestamp: new Date().toISOString(),

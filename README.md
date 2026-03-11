@@ -226,7 +226,8 @@ Hit `GET /api/debug` on your deployment. It returns the current configuration:
 ```json
 {
   "approach": "OTel SDK (protobuf) → OTLP with dd-otlp-source=llmobs → Datadog LLM Obs",
-  "endpoint": "https://api.datadoghq.com/api/intake/otlp/v1/traces",
+  // "endpoint": "https://api.datadoghq.com/api/intake/otlp/v1/traces",
+  "endpoint": "https://api.datadoghq.com/api/intake/llm-obs/v1/trace/spans",
   "headers": ["dd-api-key", "dd-otlp-source=llmobs"],
   "env": {
     "DD_API_KEY": "set (redacted)",

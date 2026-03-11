@@ -15,7 +15,8 @@ export function register() {
   registerOTel({
     serviceName,
     traceExporter: new OTLPTraceExporter({
-      url: `https://api.${ddSite}/api/intake/otlp/v1/traces`,
+      // url: `https://api.${ddSite}/api/intake/otlp/v1/traces`,
+      url: `https://api.${ddSite}/api/intake/llm-obs/v1/trace/spans`,
       headers: {
         "dd-api-key": ddApiKey,
         "dd-otlp-source": "llmobs",
